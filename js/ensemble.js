@@ -19,9 +19,22 @@
 //  the given time (1 h for WRF, the model's own step for a global model), so
 //  it is drawn as a step line.
 //
-//  LOADING. The dataset on the map is already in memory (allTimesteps). The
-//  others are read file by file in a worker (js/series-worker.js) that keeps
-//  only the one grid point. The global models are small (about 12 kB per file
+//  LOADING, SERIES FILE (2026-11-17, the normal way). The pipeline writes one
+//  binary file with one fixed-size record per 3 km WRF cell holding all ten
+//  datasets (wrf-forecast postprocess/build_series.py, manifest.json
+//  "series"). The panel finds the WRF cell that contains the pinned place and
+//  reads only that record with an HTTP range request (about 3 kB). WRF lines
+//  are that 3 km cell; a global model's line is its own grid cell that
+//  contains the centre of the 3 km cell. Outside the WRF domain there is
+//  nothing to compare. The dataset on the map, if it is a global model, keeps
+//  its pinned grid point from allTimesteps, so the panel agrees with the map.
+//  A 404 means the server has a newer forecast than this page: the panel asks
+//  for a reload. Any other failure, or a manifest without "series", falls back
+//  to reading the chunk files as described next.
+//
+//  LOADING, CHUNK FILES (fallback). The dataset on the map is already in
+//  memory (allTimesteps). The others are read file by file in a worker
+//  (js/series-worker.js) that keeps only the one grid point. The global models are small (about 12 kB per file
 //  as transferred). A WRF file is about 1.5 MB as transferred, some 110 MB for
 //  the four other runs, so:
 //    * on a phone, or with the browser's data saver on, the other WRF runs
@@ -31,8 +44,6 @@
 //  What was read is kept per dataset and grid point (ensStore) for the page
 //  visit, so opening the same point again costs nothing.
 //
-//  A series file per grid tile written by the pipeline would make this one
-//  small request per dataset; the reader below is the only part to replace.
 // ══════════════════════════════════════════════════════════════════════════
 
 // One colour per global model; the WRF run and the model that drives it share
@@ -50,6 +61,7 @@ const ensStore = {};           // 'dataset|k' -> {pts: Map(ms -> {t, p}), files:
 let ensWorker = null, ensWorkerBad = false, ensJobId = 0;
 const ensJobs = {};            // job id -> job
 const _ensLoc = new WeakMap(); // grid object -> locator
+const _ensRec = {};            // 'series file|k' -> DataView of one record
 
 function ensPhone(){ return window.matchMedia('(max-width: 768px)').matches; }
 function ensOk(v){ return v !== null && v !== undefined && Number.isFinite(v) && v > -999; }
@@ -174,7 +186,114 @@ function ensBuild(){
   const live = ens.members.find(m => m.live);
   if(live){ live.k = pinInfo.k; live.store = ensGetStore(live.id, live.k); live.state = 'load'; }
   ensMergeLive();
+  ens.notice = null;
+  ens.fetching = false;
+  ens.mode = ensSeriesInfo() ? 'series' : 'chunks';
+  if(ens.mode === 'series') ensFromSeries(ensSeriesInfo(), gen);
+  else ensFromChunks(gen);
+  ensRedraw();
+}
 
+// ── Series file: one record of the 3 km cell ────────────────
+
+function ensSeriesInfo(){
+  const s = currentManifest && currentManifest.series;
+  if(!s || s.format !== 1 || !s.file || !(s.record_bytes > 0) || !Array.isArray(s.blocks) || !s.t0) return null;
+  return s;
+}
+
+async function ensFromSeries(s, gen){
+  ens.fetching = true;
+  ensRedraw();
+  try{
+    // The 3 km cell: the pinned point itself on a WRF map, else the WRF cell
+    // that contains the pinned place (the WRF grid is needed for that).
+    let kW, g;
+    const wd = currentDataset && currentDataset.stage === 'wrf' ? currentDataset
+             : (currentManifest.datasets || []).find(d => d.stage === 'wrf' && d.files && d.files.length);
+    if(!wd) throw new Error('no WRF dataset in the manifest');
+    g = await loadGrid(wd);
+    if(gen !== ens.gen) return;
+    if(g.nx !== s.nx || g.ny !== s.ny) throw new Error('series grid ' + s.nx + 'x' + s.ny + ' != WRF grid ' + g.nx + 'x' + g.ny);
+    if(currentDataset && currentDataset.stage === 'wrf' && gridData === g) kW = pinInfo.k;
+    else{
+      const c = ensLocator(g).nearest(ens.ll.lat, ens.ll.lng);
+      kW = c ? c.k : null;
+    }
+    if(kW === null || kW === undefined){
+      ens.notice = 'outside';
+      ens.members.forEach(m => { if(!m.live) m.state = 'out'; });
+      return;
+    }
+    const la = g.lat[kW], lo = g.lon[kW];
+    document.getElementById('ens-sub').textContent = '3 km cell ' +
+      Math.abs(la).toFixed(3) + (la < 0 ? '°S' : '°N') + ' ' + Math.abs(lo).toFixed(3) + (lo < 0 ? '°W' : '°E');
+
+    const dv = await ensFetchRecord(s, kW);
+    if(gen !== ens.gen) return;
+    const t0 = Date.parse(s.t0), miss = s.missing, sc = s.scale || {temp_c: 10, precip_mm: 100};
+    const withBlock = new Set();
+    s.blocks.forEach(b => {
+      const m = ens.members.find(x => x.id === b.id);
+      if(!m) return;
+      // A global model on the map keeps its pinned point (allTimesteps).
+      if(m.live && m.stage !== 'wrf') return;
+      withBlock.add(m.id);
+      const key = 'S|' + s.file + '|' + kW + '|' + b.id;
+      let st = ensStore[key];
+      if(!st){
+        st = ensStore[key] = {pts: new Map(), files: new Set(), ver: 1};
+        for(let q = 0; q < b.slots; q++){
+          const t = dv.getInt16((b.offset + q) * 2, true), p = dv.getInt16((b.offset + b.slots + q) * 2, true);
+          if(t === miss && p === miss) continue;
+          st.pts.set(t0 + q * b.step_h * HOUR, {t: t === miss ? null : t / sc.temp_c, p: p === miss ? null : p / sc.precip_mm});
+        }
+      }
+      m.store = st; m.k = kW; m.fromSeries = true; m.state = 'done';
+      m.files.forEach(f => st.files.add(f));
+      m.stepMs = b.step_h * HOUR;
+      m._ser = null;
+    });
+    // A dataset the series file does not carry: read its chunks.
+    ens.members.filter(m => !m.live && !withBlock.has(m.id)).forEach(m => ensPrepare(m, gen));
+  }catch(err){
+    if(gen !== ens.gen) return;
+    if(err && err.gone){
+      ens.notice = 'stale';
+      ens.members.forEach(m => { if(!m.live) m.state = 'out'; });
+    }else{
+      console.warn('ensemble: series file not usable, reading the chunk files:', err && err.message);
+      ens.mode = 'chunks';
+      ensFromChunks(gen);
+    }
+  }finally{
+    if(gen === ens.gen){ ens.fetching = false; ensRedraw(); }
+  }
+}
+
+// One record = record_bytes bytes at k * record_bytes. The server must answer
+// 206 with exactly those bytes; a 200 would be the whole file (about 480 MB),
+// so the download is stopped at once.
+async function ensFetchRecord(s, k){
+  const key = s.file + '|' + k;
+  if(_ensRec[key]) return _ensRec[key];
+  const a = k * s.record_bytes, b = a + s.record_bytes - 1;
+  const ctl = new AbortController(), tmr = setTimeout(() => ctl.abort(), 20000);
+  try{
+    const r = await fetch(s.file, {headers: {Range: 'bytes=' + a + '-' + b}, signal: ctl.signal});
+    if(r.status === 404 || r.status === 410){ const e = new Error('HTTP ' + r.status); e.gone = true; throw e; }
+    if(r.status !== 206){ ctl.abort(); throw new Error('HTTP ' + r.status + ' instead of 206'); }
+    const buf = await r.arrayBuffer();
+    if(buf.byteLength !== s.record_bytes) throw new Error('record of ' + buf.byteLength + ' bytes, expected ' + s.record_bytes);
+    return (_ensRec[key] = new DataView(buf));
+  }finally{
+    clearTimeout(tmr);
+  }
+}
+
+// ── Chunk files (fallback) ──────────────────────────────────
+
+function ensFromChunks(gen){
   // Global models: small grids, small files, always loaded.
   ens.members.filter(m => !m.live && m.stage !== 'wrf').forEach(m => ensPrepare(m, gen));
   // Other WRF runs: one after another, so the shared 3 MB grid is fetched once.
@@ -184,7 +303,6 @@ function ensBuild(){
   }else{
     wrf.forEach(m => { m.state = 'held'; });
   }
-  ensRedraw();
 }
 
 // The button in the panel: load the WRF runs that were held back.
@@ -281,7 +399,7 @@ function ensDone(job, res){
 // The dataset on the map: its values come from allTimesteps as the page loads them.
 function ensMergeLive(){
   const m = ens.members.find(x => x.live);
-  if(!m || !m.store) return;
+  if(!m || !m.store || m.fromSeries) return;
   const st = m.store;
   let changed = false;
   allTimesteps.forEach(ts => {
@@ -300,7 +418,7 @@ function ensMergeLive(){
 
 // ── Hooks called by the other modules ───────────────────────
 
-function ensPinChanged(){ if(ens.open) ensBuild(); }               // tooltip.js setPin (also after a dataset switch)
+function ensPinChanged(){ if(ens.open){ ensLayout(); ensBuild(); } }   // tooltip.js setPin (also after a dataset switch)
 function ensDataChanged(){ if(ens.open){ ensMergeLive(); ensRedraw(); } }   // controls.js timesChanged
 function ensTimeChanged(){ ensRedraw(); }                           // controls.js showTime
 
@@ -526,10 +644,20 @@ function ensFoot(){
     prog = `<span title="Loading ${loading.some(m => m.stage === 'wrf') ? 'the other WRF runs' : 'the global models'}: ${done} of ${total} files">` +
            `Loading ${done}/${total}</span><div class="ens-prog-bar"><div style="width:${(done / total * 100).toFixed(0)}%"></div></div>`;
   }
+  if(ens.fetching && !prog) prog = '<span>Loading…</span>';
   if(pr.innerHTML !== prog) pr.innerHTML = prog;
   if(ask.innerHTML !== btn) ask.innerHTML = btn;
-  if(failed) h += `<div class="ens-warn">${failed} file${failed === 1 ? '' : 's'} could not be loaded; the lines have gaps there.</div>`;
-  h += '<div class="ens-note">Each model is read at its own grid point. ' +
+  if(ens.notice === 'outside'){
+    h += '<div class="ens-warn">This place is outside the 3 km WRF domain. Models can be compared only inside it.</div>';
+  }else if(ens.notice === 'stale'){
+    h += '<div class="ens-warn">The server has a newer forecast than this page. Reload the page to compare models.</div>' +
+         '<button class="ens-load" onclick="location.reload()">Reload the page</button>';
+  }else if(failed){
+    h += `<div class="ens-warn">${failed} file${failed === 1 ? '' : 's'} could not be loaded; the lines have gaps there.</div>`;
+  }
+  h += '<div class="ens-note">' + (ens.mode === 'series'
+       ? 'WRF: this 3 km cell. Global models: their own cell that contains its centre. '
+       : 'Each model is read at its own grid point. ') +
        'Precipitation: mean rate over the model\'s step ending at that time. ' +
        'Black line: time on the map (click a chart to move it); dotted: now.</div>';
   if(el.innerHTML !== h) el.innerHTML = h;

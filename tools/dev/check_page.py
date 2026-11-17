@@ -124,7 +124,8 @@ ens_state = """JSON.stringify({rect: %(R)s('#ens'), svgT: %(R)s('#ens-t'), svgP:
   members: ens.members.map(m=>m.id+':'+m.state+':'+(m.store?m.store.files.size:0)+'/'+m.files.length+':'+(m.store?m.store.pts.size:0)+'pts'),
   lines: [document.querySelectorAll('#ens-t .eg-line').length, document.querySelectorAll('#ens-p .eg-line').length],
   when: document.getElementById('ens-when').innerText, scroll: (e=>[e.scrollWidth,e.clientWidth,e.scrollHeight,e.clientHeight])(document.getElementById('ens')), chartH: [ens.th, ens.ph], table: document.getElementById('ens-table').innerText.replace(/\\s+/g,' '), foot: document.getElementById('ens-foot').innerText.replace(/\\s+/g,' ').slice(0,160),
-  queue: ens.queue.length, busy: ens.busy, sw: document.documentElement.scrollWidth})""" % {"R": R}
+  queue: ens.queue.length, busy: ens.busy, sw: document.documentElement.scrollWidth, mode: ens.mode, notice: ens.notice,
+  seriesReq: performance.getEntriesByType('resource').filter(e=>e.name.includes('/series/')).map(e=>e.transferSize||e.encodedBodySize)})""" % {"R": R}
 ev("document.querySelector('#tip .tip-more').click()"); time.sleep(6)
 print("ENS   ", ev(ens_state)); shot("ens")
 if ev("ens.members.some(m=>m.state==='held')"):
@@ -135,7 +136,9 @@ for _ in range(60):
 print("ENS2  ", ev(ens_state))
 # The live dataset's line must equal what the map has; hover fills the table; a click moves the map time.
 print("ENSCHK", ev("""JSON.stringify((()=>{const m=ens.members.find(x=>x.live),s=ensSeries(m);let bad=0;
-  allTimesteps.forEach(ts=>{const q=m.store.pts.get(ts.ms);if(!q||q.t!==ts.temp_c[pinInfo.k]||q.p!==ts.precip_mm[pinInfo.k])bad++;});
+  // the series file stores 0.1 degC and 0.01 mm/h: compare within half of that
+  const near=(a,b,d)=>(a===null&&!(b>-999))||(a!==null&&Math.abs(a-b)<=d+1e-9);
+  allTimesteps.forEach(ts=>{const q=m.store.pts.get(ts.ms);if(!q||!near(q.t,ts.temp_c[pinInfo.k],0.05)||!near(q.p,ts.precip_mm[pinInfo.k],0.005))bad++;});
   const svg=document.getElementById('ens-t'),r=svg.getBoundingClientRect(),x=r.left+r.width*0.6;
   svg.dispatchEvent(new PointerEvent('pointermove',{clientX:x,clientY:r.top+20,bubbles:true}));ensDraw();
   const hov={t:new Date(ens.hoverT).toISOString().slice(0,16),dots:document.querySelectorAll('#ens-t .eg-dot').length,when:document.getElementById('ens-when').innerText};
@@ -143,7 +146,23 @@ print("ENSCHK", ev("""JSON.stringify((()=>{const m=ens.members.find(x=>x.live),s
   return {liveSteps:s.length,mapSteps:allTimesteps.length,mismatch:bad,hover:hov,afterClick:allTimesteps[step].time.slice(0,16),
           sameK:ens.members.filter(x=>x.stage==='wrf').map(x=>x.k).join(',')};})())"""))
 time.sleep(0.5); shot("ens2")
-ev("ensToggle('GFS')"); time.sleep(0.4); print("ENSOFF", ev("JSON.stringify([document.querySelectorAll('#ens-t .eg-line').length, document.querySelectorAll('.ens-tab tr.off').length])")); ev("ensToggle('GFS')")
+ev("ensToggle('GFS')"); time.sleep(0.4); # Series file: a WRF run that is not on the map and a global model, both
+# compared with their own chunk files (the global model at the cell that
+# contains the centre of the 3 km cell, found with the viewer's locator).
+print("ENSSER", ev("""(async()=>{if(ens.mode!=='series')return JSON.stringify({mode:ens.mode});
+  const near=(a,b,d)=>(a===null&&!(b>-999))||(a!==null&&Math.abs(a-b)<=d+1e-9);
+  const out={};const wg=await loadGrid(currentManifest.datasets.find(d=>d.stage==='wrf'));
+  for(const id of ['arpege_wrf','ifs_original','gem_original']){
+    const m=ens.members.find(x=>x.id===id);if(!m||m.live){out[id]='live or missing';continue;}
+    const d=m.d,g=await loadGrid(d);let k=m.k;
+    if(d.stage!=='wrf'){const c=ensLocator(g).nearest(wg.lat[m.k],wg.lon[m.k]);k=c?c.k:null;}
+    let n=0,bad=0;
+    for(const f of d.files.slice(2,5)){const j=await (await fetch(buildFilePath(d,f))).json();
+      j.timesteps.forEach(ts=>{const q=m.store.pts.get(isoMs(ts.time));if(!q)return;n++;
+        if(k===null||!near(q.t,ts.temp_c[k],0.05)||!near(q.p,ts.precip_mm[k],0.005))bad++;});}
+    out[id]={cell:m.k,src:k,compared:n,bad:bad};}
+  return JSON.stringify(out);})()"""))
+print("ENSOFF", ev("JSON.stringify([document.querySelectorAll('#ens-t .eg-line').length, document.querySelectorAll('.ens-tab tr.off').length])")); ev("ensToggle('GFS')")
 ev("closeEnsemble()")
 ev("unpin()")
 # Value box near the zoom buttons: 20 px left of them it must stay hidden, 80 px left it shows.
