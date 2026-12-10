@@ -32,10 +32,10 @@ bash tools/deploy_frontend.sh             # upload + verify, then: git push orig
 
    The script uploads only git-tracked files under `index.html`, `css/`, `js/` that changed since the git tag `frontend-live` (content of `HEAD`, `index.html` last), through skirit (the cPanel key lives on MetaCentrum at `$STRG/.ssh/id_cpanel_czu`). It never touches `data/`, `manifest.json`, `logo/`, `boundaries/`, `.htaccess`, `cgi-bin/`, `.well-known/` and deletes nothing. It refuses to upload when the live site differs from `frontend-live`, and moves the tag only after the uploaded files were downloaded again and matched `HEAD`. Bump the `?v=` cache-busters in `index.html` when a css/js file changes.
 
-   Fallback (manual `rclone`, the cPanel host has no `rsync` binary). **Exclude `data/**` and `manifest.json`** so a frontend deploy never clobbers the live forecast data the HPC uploads.
+   Fallback (manual `rclone`, the cPanel host has no `rsync` binary). **Exclude `data/**` and `manifest.json`** so a frontend deploy never clobbers the live forecast data the HPC uploads. Use `rclone copy`, never `rclone sync`: `public_html` also holds folders this repo does not know about (published there by other jobs), and `sync` would delete them.
 
 ```bash
-rclone sync --progress \
+rclone copy --progress \
   --exclude ".git/**" --exclude ".github/**" --exclude ".gitignore" \
   --exclude ".htaccess" --exclude ".ftpquota" \
   --exclude "cgi-bin/**" --exclude ".well-known/**" \
@@ -48,7 +48,7 @@ rclone sync --progress \
 3. **Server settings** (`public_html/.htaccess`) — since 2026-11-13 the file carries, after the university's own block (HTTPS redirect, `Options -Indexes`; both must stay, Ing. Tomáš Kotek, Ph.D. of the help desk agreed to our additions by e-mail on 2026-11-13): compression of text files (`AddOutputFilterByType DEFLATE`, brotli if the server has it) and `Cache-Control: no-cache` for `index.html` and `manifest.json`. Measured after the change: `grid.json` 3.1 MB → 0.95 MB, a WRF chunk 8.1 MB → 1.5 MB, `index.html` 13 kB → 4 kB on the wire. A copy of the live file is `tools/server/htaccess`, the file as it was before is `tools/server/htaccess.orig-2026-11-13` and, on the cPanel account, `~/htaccess.backup-2026-11-13` (outside `public_html`). No script uploads `.htaccess`; change it by hand through skirit (the route of `deploy_frontend.sh`), test every page for HTTP 200 right after and put the backup back if anything fails.
 
 - `czuweb` is a preconfigured rclone SFTP remote (`~/.config/rclone/rclone.conf`) pointing at the `czu-web` SSH alias (`srv.cpanel-czu.cz`, domain `weather-forecast.fzp.czu.cz`).
-- **Always keep the `.htaccess` / `.ftpquota` / `cgi-bin/**` / `.well-known/**` excludes.** `rclone sync` mirrors exactly and will delete anything on the remote that isn't in the local tree — those paths are cPanel/SSL-validation infrastructure, and dropping them breaks HTTPS redirects and future cert renewal. Always run with `--dry-run` first when changing the exclude list.
+- **Always keep the `.htaccess` / `.ftpquota` / `cgi-bin/**` / `.well-known/**` excludes** (they are cPanel/SSL-validation infrastructure; overwriting them breaks HTTPS redirects and future cert renewal). Never use `rclone sync` against `public_html`: it mirrors exactly and deletes everything on the remote that isn't in the local tree, including folders other jobs publish there (changed from `sync` to `copy` on 2026-12-10). Always run with `--dry-run` first when changing the exclude list.
 
 ## Data-source credits (licence requirement)
 
