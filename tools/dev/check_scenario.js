@@ -112,6 +112,24 @@ window.SCCHK = (function(){
       } finally { window.fetch = orig; }
       return {bad: S.painted.varId !== 'tas' || S.painted.period !== 'year' || frameHash() !== want, painted: S.painted};
     },
+    // A file that fails to load must not leave the previous picture under the new labels.
+    async FAILLOAD(){
+      await to({scen: 'ssp245', varId: 'tas', period: 'year', mode: 'val', smooth: false, year: 2060});
+      const orig = window.fetch;
+      window.fetch = function(url, o){
+        if(String(url).indexOf('ssp245/r10_11.json') >= 0) return Promise.resolve(new Response('', {status: 404}));
+        return orig(url, o);
+      };
+      try { S.varId = 'r10'; S.period = '11'; await refresh(); await sleep(200); }
+      finally { window.fetch = orig; }
+      let painted = 0; for(let i = 0; i < _framePx.length; i += 13) if(_framePx[i] !== 0) painted++;
+      const sub = document.getElementById('t-sub');
+      const res = {paintedPixels: painted, field: S.field === null, sub: sub.textContent, warn: sub.classList.contains('warn')};
+      await to({varId: 'tas', period: 'year'});
+      res.recovered = S.painted.varId === 'tas' && S.field !== null;
+      res.bad = painted !== 0 || !res.field || !res.warn || !res.recovered;
+      return res;
+    },
     async TIP(){
       await to({scen: 'ssp245', varId: 'tas', period: 'jja', mode: 'val', smooth: false, year: 2070});
       const ll = L.latLng(50.08, 14.42);                     // Prague

@@ -20,6 +20,7 @@ usage:
       CHANGE  Czechia mean of the change map over the reference windows (about 0)
       CHART   chart lines, Czechia mean 2015-2034 against the build's cr_check
       RACE    a slow file overtaken by a newer switch never paints
+      FAILLOAD a file that fails to load empties the map and says so
       TIP     value box and pin
       ERRORS  JS exceptions and console errors (must be none)
 """
@@ -132,7 +133,7 @@ def page(url, w, h, out):
         print(name.ljust(7), r)
         bad += '"bad":true' in json.dumps(r)
     shot("map")
-    for name in ("SWITCH", "SMOOTH", "CHANGE", "RACE", "TIP", "CHART"):
+    for name in ("SWITCH", "SMOOTH", "CHANGE", "RACE", "FAILLOAD", "TIP", "CHART"):
         r = ev(f"SCCHK.{name}()")
         print(name.ljust(7), r)
         bad += '"bad":true' in json.dumps(r)

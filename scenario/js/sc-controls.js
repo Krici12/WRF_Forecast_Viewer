@@ -146,7 +146,17 @@ async function refresh(){
     file = await loadFile(S.scen, S.varId, S.period);
   } catch(e) {
     clearTimeout(busy);
-    if(seq === S.seq){ $('busy').classList.remove('on'); toast('Could not load the data: ' + e.message); }
+    if(seq !== S.seq) return;
+    // Never leave the previous picture under the new labels.
+    $('busy').classList.remove('on');
+    S.field = null; S.file = null; S.painted = null;
+    renderField(null, S.scale);
+    const sub = $('t-sub');
+    sub.textContent = 'Could not load the data for this choice; try again or reload the page';
+    sub.classList.add('warn');
+    toast('Could not load the data: ' + e.message);
+    if(typeof refreshTip === 'function') refreshTip();
+    if(typeof chartUpdate === 'function') chartUpdate();
     return;
   }
   clearTimeout(busy);
