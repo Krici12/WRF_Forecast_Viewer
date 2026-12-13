@@ -1,0 +1,35 @@
+# Template only, NO key: the real file is generated from hb.fzp.czu.cz templates/gate.htaccess
+# and uploaded to public_html/test/.htaccess by hb.fzp.czu.cz tools/deploy-gate.sh, which
+# fills in the key from hb's server-secrets (never commit it here).
+#
+# Brána rozcestníku hb.fzp.czu.cz pro tuto složku: obsah se otevře jen s platným
+# vstupním tokenem z hb (go.php), který se uloží do cookie na 24 hodin.
+# Vyrobeno z repa hb.fzp.czu.cz (templates/gate.htaccess, tools/gate-htaccess.sh).
+# Klíč je stejný jako v konfiguraci hb; soubor nikam nekopírovat a necommitovat.
+#
+# Token: <platnost YYYYMMDDHHMMSS, pražský čas serveru>.<sha1("<platnost>:<klíč>")>
+# Pořadí pravidel: HTTPS, token v adrese -> cookie, platná cookie -> projde,
+# stránka bez cookie -> hb, cokoliv jiného bez cookie -> 403.
+# Bez <IfModule>: kdyby mod_rewrite chyběl, radši chyba 500 než otevřená brána.
+
+RewriteEngine On
+
+RewriteCond %{HTTP:X-Forwarded-Proto} !https
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# 1) Platný token v adrese: uložit do cookie a přesměrovat na adresu bez tokenu.
+RewriteCond expr "%{QUERY_STRING} =~ /(?:^|&)hbt=([0-9]{14})\.([0-9a-f]{40})(?:&|$)/ && sha1('$1:PLACEHOLDER-GATE-SECRET') == '$2' && %{TIME} -lt '$1'"
+RewriteCond %{QUERY_STRING} (?:^|&)hbt=([0-9]{14}\.[0-9a-f]{40})
+RewriteRule ^ %{REQUEST_URI} [CO=hbwf:%1:weather-forecast.fzp.czu.cz:1440:/test/:secure:httponly:lax,R=302,QSD,L]
+
+# 2) Platná cookie: požadavek projde beze změny.
+RewriteCond expr "%{HTTP_COOKIE} =~ /(?:^|;\s*)hbwf=([0-9]{14})\.([0-9a-f]{40})/ && sha1('$1:PLACEHOLDER-GATE-SECRET') == '$2' && %{TIME} -lt '$1'"
+RewriteRule ^ - [L]
+
+# 3) Stránka bez platné cookie: přihlášení přes rozcestník (vydá nový token).
+RewriteCond %{REQUEST_URI} (/|\.html)$
+RewriteRule ^ https://hb.fzp.czu.cz/go.php?app=wf-test [R=302,L]
+
+# 4) Data a ostatní soubory bez platné cookie: odepřít.
+RewriteRule ^ - [F]
