@@ -1,6 +1,6 @@
 # Stránka klimatických scénářů `/test-scenario`: návrh
 
-Stav: návrh ke schválení, 2026-12-13. Autor rozhovoru: Vlastimil Kricnar, sepsal Claude.
+Stav: schváleno 2026-12-13. Autor rozhovoru: Vlastimil Kricnar, sepsal Claude.
 
 ## 1. Záměr a proč
 
@@ -232,7 +232,7 @@ scenario/
   normálem z §3, reference je začátek běhu, rok 2015 bez spin-upu, Tmax a Tmin
   z hodinových hodnot), citace a licence dat CMIP6 MPI-ESM1-2-HR **podle primárního
   zdroje** (WDC Climate / ESGF), kredit podkladové mapy Esri jako u předpovědi.
-- **Výchozí stav**: viz otevřená otázka v §8.
+- **Výchozí stav**: viz §8.
 
 ### 6.4 Úpravy mimo `scenario/`
 
@@ -253,11 +253,13 @@ scenario/
 - Brána: `verify_gate` pro `/test-scenario/` projde; hlavní web vrací 200; `git diff` nemá
   změny v kořenových souborech předpovědi.
 
-## 8. Otevřené otázky pro uživatele
+## 8. Rozhodnuto po návrhu (2026-12-13)
 
-1. **Výchozí režim**: otevřít stránku v režimu Change (doporučení kvůli systematické
-   chybě v §3), nebo ve Values?
-2. **Spuštění převodu na skiritu** (čte `SAMPLES/`, zapisuje jen do `SCENARIO/WEB/`).
+1. **Výchozí režim je Values** (uživatel odmítl otevírat v Change). Systematickou chybu
+   modelu vysvětlí About. Výchozí stav: `ssp245`, průměrná teplota, rok, Values,
+   posuvník na současném roce.
+2. Převod smí běžet na skiritu (čte `SAMPLES/`, zapisuje jen do `SCENARIO/WEB/`).
+3. Návrh schválen, stavět celé podle plánu.
 
 ## 9. Necháno na staviteli
 
