@@ -474,7 +474,7 @@ function ensDays(){
     if(+pragueParts(h).hour === 0 && h > axis.t0) b.push(h);
   }
   b.push(axis.t1);
-  const now = Date.now(), list = [];
+  const now = nowMs(), list = [];
   for(let i = 0; i < b.length - 1; i++){
     const p = pragueParts((b[i] + b[i + 1]) / 2);
     list.push({a: b[i], b: b[i + 1], label: p.weekday + ' ' + p.day, today: now >= b[i] && now < b[i + 1]});
@@ -540,7 +540,7 @@ function ensChart(id, key, vis){
          `<text class="eg-yl" x="${M.l - 6}" y="${f1(y(v) + 3.5)}">${(Math.abs(v) < 1e-9 ? 0 : v).toFixed(dec)}</text>`;
   }
   // the present moment
-  const now = Date.now();
+  const now = nowMs();
   if(now >= axis.t0 && now <= axis.t1) h += `<line class="eg-now" x1="${f1(x(now))}" x2="${f1(x(now))}" y1="${M.t}" y2="${M.t + ph}"/>`;
 
   // series

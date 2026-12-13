@@ -17,6 +17,11 @@
 //              the one on the map, and the thumb sits on its time.
 //  A 3-hourly dataset therefore snaps to its own steps, and coming back to an
 //  hourly one returns to the hour the user chose.
+//
+//  PRESENTATION SNAPSHOT (2026-12-13). A frozen copy of the site (e.g. /test,
+//  tools/make_snapshot.sh) has "snapshot": {"now": ISO time} in its manifest.
+//  nowMs() then returns that moment for good: the page opens there, and the
+//  present-moment line and the bold day stay put. Without the field it is the clock.
 // ══════════════════════════════════════════════════════════════════════════
 const HOUR=3600000;
 const CHUNK_MS=6*HOUR;       // one chunk file of the pipeline covers 6 hours
@@ -27,6 +32,10 @@ let stepH=1;                 // time step of the dataset on screen [h]
 let cover={from:null,to:null,loaded:[]};   // ms: dataset range and loaded [from, to] pieces
 let _shownTs=null,_shownVar=null;
 let resLabel='';             // resolution of the dataset on screen (data.js resText)
+let frozenNow=null;          // ms, manifest snapshot.now (presentation copy), else null
+
+// The present moment: the clock, or the frozen moment of a presentation snapshot.
+function nowMs(){return frozenNow!==null?frozenNow:Date.now();}
 
 function isoMs(s){return Date.parse(String(s).slice(0,19)+'Z');}
 function clampAxis(t){return Math.max(axis.t0,Math.min(axis.t1,t));}
@@ -40,6 +49,8 @@ function chunkStartMs(name){
 // Called once, when the manifest has arrived (data.js).
 function initAxis(manifest){
   if(axis)return;
+  const fz=Date.parse((manifest.snapshot&&manifest.snapshot.now)||'');
+  if(fz)frozenNow=fz;
   let t0=Date.parse(manifest.today_start||''),t1=Date.parse(manifest.horizon||'');
   if(!t0||!t1||t1<=t0){
     // A manifest without the two fields: the span of all chunk files.
@@ -48,13 +59,13 @@ function initAxis(manifest){
       const c=chunkStartMs(f);
       if(c){t0=Math.min(t0,c);t1=Math.max(t1,c+CHUNK_MS);}
     }));
-    if(!(t1>t0)){t0=Math.floor(Date.now()/86400000)*86400000;t1=t0+120*HOUR;}
+    if(!(t1>t0)){t0=Math.floor(nowMs()/86400000)*86400000;t1=t0+120*HOUR;}
   }
   axis={t0:t0,t1:t1};
   const sl=document.getElementById('slider');
   sl.min=0;sl.max=Math.round((t1-t0)/HOUR);
   // The page opens at the present hour, not at the first step of the day.
-  if(wantTime===null)wantTime=clampAxis(Math.floor(Date.now()/HOUR)*HOUR);
+  if(wantTime===null)wantTime=clampAxis(Math.floor(nowMs()/HOUR)*HOUR);
   buildTicks();
   drawCover();
 }
@@ -329,7 +340,7 @@ function drawCover(){
   });
   document.getElementById('trk-loaded').innerHTML=merged.map(sg=>
     `<div class="trk-seg" style="left:${axisPct(sg[0])}%;width:${axisPct(sg[1])-axisPct(sg[0])}%"></div>`).join('');
-  const now=Date.now(),mark=document.getElementById('trk-now');
+  const now=nowMs(),mark=document.getElementById('trk-now');
   if(now>=axis.t0&&now<=axis.t1){mark.style.display='block';mark.style.left=axisPct(now)+'%';}
   else mark.style.display='none';
 }
@@ -348,7 +359,7 @@ function buildTicks(){
     if(hr===12)noons.push(h);
   }
   bounds.push(axis.t1);
-  const now=Date.now();
+  const now=nowMs();
   let html='';
   for(let i=0;i<bounds.length-1;i++){
     const a=bounds[i],b=bounds[i+1],l=axisPct(a),w=axisPct(b)-l;
