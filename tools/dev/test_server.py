@@ -5,6 +5,8 @@ the live site, so the page runs on today's real data without a local copy.
 usage: python3 tools/dev/test_server.py <repo-root> <port>
        FAKE_IFS=1 ...   adds ifs_* datasets that reuse the GFS files (preview
                         of a driver that is not published yet)
+       SCEN_STAGE=<dir> ...  serves scenario/data/ (the scenario page) from a local
+                        copy of wrf-scenario's web stage (SCENARIO/WEB/stage on skirit)
        STAGE=<dir> ...  serves manifest.json and data/ from a local web-stage
                         instead (e.g. one built with wrf-forecast
                         postprocess/build_series.py --stage <dir>), with HTTP
@@ -14,6 +16,7 @@ import http.server, json, os, sys, urllib.request
 ROOT = sys.argv[1]; PORT = int(sys.argv[2]); LIVE = "https://weather-forecast.fzp.czu.cz"
 FAKE = os.environ.get("FAKE_IFS") == "1"
 STAGE = os.environ.get("STAGE")
+SCEN_STAGE = os.environ.get("SCEN_STAGE")
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
     def log_message(self, *a): pass
@@ -50,6 +53,11 @@ class H(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if SCEN_STAGE and path.startswith("/scenario/data/"):
+            fpath = os.path.normpath(os.path.join(SCEN_STAGE, path[len("/scenario/data/"):]))
+            if not fpath.startswith(os.path.normpath(SCEN_STAGE) + os.sep):
+                self.send_error(403); return
+            self.send_local(fpath); return
         if STAGE and (path == "/manifest.json" or path.startswith("/data/")):
             fpath = os.path.normpath(os.path.join(STAGE, path.lstrip("/")))
             if not fpath.startswith(os.path.normpath(STAGE) + os.sep):

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>scenario calc test</title>
+</head>
+<body>
+<!-- Unit tests of scenario/js/sc-calc.js, run in a browser (no Node on the
+     server). Open through tools/dev/test_server.py; the result is the page
+     title: "CALC OK" or "CALC FAIL: <what>". tools/dev/check_scenario.py
+     <url-of-this-page> calc prints it. -->
+<pre id="out"></pre>
+<script src="../../scenario/js/sc-calc.js"></script>
+<script>
+(function(){
+  const out = document.getElementById('out');
+  const fails = [];
+  function ok(cond, what){ out.textContent += (cond ? 'ok   ' : 'FAIL ') + what + '\n'; if(!cond) fails.push(what); }
+  function near(a, b, eps){ return Math.abs(a - b) <= (eps || 1e-6); }
+  try {
+    // 85 years, one cell: values 1..85
+    const n = 1, ny = 85;
+    const a = new Float32Array(ny); for(let i = 0; i < ny; i++) a[i] = i + 1;
+    let w = windowMean(a, ny, n, 9);
+    ok(w && near(w[0], 10.5), 'windowMean at index 9 = mean(1..20)');
+    ok(windowMean(a, ny, n, 8) === null, 'windowMean before the first full window is null');
+    ok(windowMean(a, ny, n, 74) !== null && windowMean(a, ny, n, 75) === null, 'last window centre is index 74');
+    // 6 missing years in a window -> NaN (fewer than 15 of 20)
+    const b = a.slice(); for(let i = 0; i < 6; i++) b[i] = NaN;
+    ok(Number.isNaN(windowMean(b, ny, n, 9)[0]), 'window with 14 values is NaN');
+    const c = a.slice(); c[0] = NaN;
+    ok(near(windowMean(c, ny, n, 9)[0], (210 - 1) / 19), 'window with 19 values is their mean');
+    // reference 2015-2034 of a run that starts in 2015
+    const r = refMean(a, 2015, n, [2015, 2034]);
+    ok(near(r[0], 10.5), 'refMean 2015-2034');
+    ok(near(refMean(c, 2015, n, [2015, 2034])[0], (210 - 1) / 19), 'refMean skips NaN');
+    // change
+    ok(near(changeOf(12, 10, 'temp'), 2), 'temperature change is a difference');
+    ok(near(changeOf(12, 10, 'index'), 2), 'index change is a difference');
+    ok(near(changeOf(110, 100, 'precip'), 10), 'precipitation change in %');
+    ok(Number.isNaN(changeOf(1, 0.05, 'precip')), 'precipitation change with reference < 0.1 mm is NaN');
+    ok(Number.isNaN(changeOf(NaN, 10, 'temp')), 'change of a missing value is NaN');
+    // region mean over chosen cells
+    const f = new Float32Array([1, 2, NaN, 4]);
+    ok(near(regionMean(f, [0, 1, 2]), 1.5), 'regionMean skips NaN');
+    ok(Number.isNaN(regionMean(f, [2])), 'regionMean of nothing is NaN');
+    // series
+    const g = new Float32Array([1, 10, 2, 20, 3, 30]);         // 3 years x 2 cells
+    const s = cellSeries(g, 2, 3, 1);
+    ok(s.length === 3 && s[0] === 10 && s[2] === 30, 'cellSeries picks one cell over the years');
+    const rs = regionSeries(g, 2, 3, [0, 1]);
+    ok(near(rs[1], 11), 'regionSeries averages the cells per year');
+    const mm = movingMean(a, 9, 10, 15);
+    ok(Number.isNaN(mm[8]) && near(mm[9], 10.5) && Number.isNaN(mm[75]), 'movingMean matches windowMean and is NaN at the ends');
+    // polygon
+    const sq = [[[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]]];
+    ok(pointInRings(1, 1, sq) && !pointInRings(3, 1, sq), 'pointInRings inside / outside');
+    const hole = [[[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]], [[1, 1], [3, 1], [3, 3], [1, 3], [1, 1]]];
+    ok(!pointInRings(2, 2, hole) && pointInRings(0.5, 0.5, hole), 'pointInRings honours holes');
+    // nice ticks
+    const t = niceTicks(-1.3, 8.7, 5);
+    ok(t[0] <= -1.3 && t[t.length - 1] >= 8.7 && t.length >= 3 && t.length <= 8, 'niceTicks cover the range');
+  } catch(e) {
+    fails.push('exception: ' + e.message);
+    out.textContent += 'EXCEPTION ' + e.stack + '\n';
+  }
+  document.title = fails.length ? 'CALC FAIL: ' + fails.join('; ') : 'CALC OK';
+})();
+</script>
+</body>
+</html>

@@ -9,3 +9,4 @@
 
 # Old deploy log (legacy)
 .git_push.log
+scenario/data/

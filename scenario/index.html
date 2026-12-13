@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="description" content="Regional climate scenarios for Czechia 2015–2099: the CMIP6 global model MPI-ESM1-2-HR downscaled to 9 km with WRF at the Czech University of Life Sciences Prague."/>
+<meta name="robots" content="noindex, nofollow"/>
+<meta name="theme-color" content="#ffffff"/>
+<title>Climate scenarios for Czechia</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="../css/style.css?v=13"/>
+<link rel="stylesheet" href="css/scenario.css?v=4"/>
+<script>
+// Stale-page guard, as on the forecast page: reload once when the server
+// has a newer copy of this file than the browser shows.
+window.freshCheck=function(){
+  try{
+    fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){
+      var lm=r.headers.get('Last-Modified');
+      var srv=Date.parse(lm||''), mine=Date.parse(document.lastModified);
+      if(!srv||!mine||srv-mine<2000)return;
+      if(sessionStorage.getItem('sc-reloaded-for')===lm)return;
+      sessionStorage.setItem('sc-reloaded-for',lm);
+      location.reload();
+    }).catch(function(){});
+  }catch(e){}
+};
+window.freshCheck();
+</script>
+</head>
+<body>
+
+<div id="prog">
+  <div class="spinner"></div>
+  <div class="prog-label" id="prog-label">LOADING...</div>
+</div>
+
+<div id="error">
+  <div class="err-title">LOAD FAILED</div>
+  <div class="err-msg" id="error-msg"></div>
+  <button class="err-retry" onclick="location.reload()">RETRY</button>
+</div>
+
+<div id="map"></div>
+<div id="toast" role="status"></div>
+
+<!-- Header: brand, scenario, variable, period, values or change, About. -->
+<div id="topbar">
+  <div class="brand">
+    <a class="brand-logo" href="https://www.fzp.czu.cz/en" target="_blank" rel="noopener" title="Faculty of Environmental Sciences, Czech University of Life Sciences Prague"><img src="../logo/CZU_logo_cerna.png" alt="Czech University of Life Sciences Prague"></a>
+    <a class="brand-kv" href="https://www.chytra-krajina.cz" target="_blank" rel="noopener" title="Chytrá krajina 2030+"><img src="../logo/logoKV.png" alt="Chytrá krajina 2030+"></a>
+    <div class="brand-text">
+      <span class="brand-title">Climate scenarios for Czechia</span>
+      <span class="brand-sub">WRF 9 km · driven by MPI-ESM1-2-HR (CMIP6)</span>
+    </div>
+  </div>
+  <div class="top-tools">
+    <select id="scen-sel" class="dataset-select" aria-label="Scenario" title="Emission scenario (SSP)"></select>
+    <div id="layers" class="seg" role="group" aria-label="Variable">
+      <button class="lbtn" data-var="tas" title="Mean 2 m temperature">Mean</button>
+      <button class="lbtn" data-var="tasmax" title="Daily maximum 2 m temperature (mean over the period)">Max</button>
+      <button class="lbtn" data-var="tasmin" title="Daily minimum 2 m temperature (mean over the period)">Min</button>
+      <button class="lbtn" data-var="pr" title="Precipitation total of the period">Precip</button>
+      <select id="idx-sel" class="lsel" aria-label="Climate index" title="Climate indices: number of days over or under a threshold"></select>
+    </div>
+    <!-- Narrow windows: one select instead of the buttons (scenario.css). -->
+    <select id="var-sel" class="dataset-select" aria-label="Variable"></select>
+    <select id="period-sel" class="dataset-select" aria-label="Period" title="Year, season or month"></select>
+    <div id="mode" class="seg" role="group" aria-label="Values or change">
+      <button class="lbtn" data-mode="val" title="Values of the year (or of the 20-year mean)">Values</button>
+      <button class="lbtn" data-mode="chg" title="Change against the mean of 2015–2034, the first 20 years of the run">Change</button>
+    </div>
+  </div>
+  <button class="credit-chip" onclick="toggleAbout()" title="About, method, data sources and licences">
+    <svg class="chip-ic" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><circle cx="8" cy="4.75" r="1.15" fill="#fff"/><rect x="7" y="7.1" width="2" height="5.4" rx="1" fill="#fff"/></svg>
+    <span>About</span>
+  </button>
+</div>
+
+<!-- About, method, limits, sources and licences. -->
+<div id="credits" role="dialog" aria-label="About these climate scenarios">
+  <div class="cr-bar">
+    <div class="cr-title">About these climate scenarios</div>
+    <button class="cr-close" onclick="toggleAbout(false)" title="Close (Esc)" aria-label="Close">&#x2715;</button>
+  </div>
+  <div class="cr-intro">
+    The maps show one regional climate simulation for Czechia from 2015 to 2099.
+    The global climate model MPI-ESM1-2-HR (CMIP6, member r1i1p1f1) was downscaled
+    with the regional model WRF 4.7.1 at the Czech University of Life Sciences Prague,
+    on two nested grids of 27 km and 9 km (spectral nudging on the outer grid keeps
+    the large-scale weather close to the global model); the 9 km grid is shown here,
+    cut to Czechia. Every year was computed as a separate run that starts three months earlier
+    (on 1 October), so that the model settles before the year begins. The scenarios
+    are the Shared Socioeconomic Pathways of CMIP6: SSP2-4.5 is a middle path of
+    emissions, SSP5-8.5 a path of very high emissions. SSP1-2.6 and SSP3-7.0 will
+    follow.
+  </div>
+  <div class="cr-title">How to read the maps</div>
+  <div class="cr-intro">
+    <b>Variables.</b> Mean temperature is the mean of the hourly 2 m temperature;
+    Max and Min are the daily maximum and minimum of the hourly values, averaged over
+    the period. Precipitation is the total of the period in millimetres. The indices
+    count days in the period: hot days (daily maximum at least 30 °C), summer days
+    (maximum at least 25 °C), frost days (minimum below 0 °C), ice days (maximum below
+    0 °C), tropical nights (minimum at least 20 °C) and days with at least 10 mm or
+    30 mm of precipitation. The thresholds are those used by the Czech Hydrometeorological
+    Institute. Days are counted in UTC.
+  </div>
+  <div class="cr-intro">
+    <b>Periods.</b> A year, a season or a month. Winter of a year Y is December of
+    Y&minus;1 with January and February of Y, so the winter 2014/15 is missing
+    (the run starts in January 2015).
+  </div>
+  <div class="cr-intro">
+    <b>Values and change.</b> "Values" shows the numbers of the model. "Change" shows
+    the difference from the mean of 2015–2034, the first twenty years of the run, in
+    the same place, variable and period (for winter 2016–2034): in °C or days, and in
+    percent for precipitation. The run has no historical part, so the change is
+    measured from the start of the run, not from a past climate normal.
+  </div>
+  <div class="cr-intro">
+    <b>20-year mean.</b> A single year mostly shows the weather of that year in the
+    model, which is not a forecast for that year. The 20-year mean (switch in the
+    bottom panel) averages the years Y&minus;9 to Y+10 and shows the climate signal;
+    it needs at least 15 years with data.
+  </div>
+  <div class="cr-intro">
+    <b>Chart.</b> Click the map, or press "Chart", to see a place or a region over
+    the whole century: thin lines are single years, thick lines the 20-year mean,
+    one colour per scenario; the hatched band is the reference 2015–2034. A region
+    mean is the plain mean of the 9 km cells whose centre lies inside the region.
+  </div>
+  <div class="cr-title">Limits</div>
+  <div class="cr-intro">
+    This is one global model, one member and one regional model, without any
+    correction of systematic errors, so it shows one possible course of the
+    climate, not a prediction. Over Czechia the model is much wetter than the
+    observations and its first years are slightly cooler than the recent climate:
+    the mean over Czechia in 2015–2034 is 1,012 mm of precipitation a year and
+    7.9 °C (SSP2-4.5), while the Czech Hydrometeorological Institute gives 684 mm and
+    8.3 °C as the normal of 1991–2020 (<a href="https://www.chmi.cz/namerena-data/historicka-data/uzemni-teplota-a-srazky" target="_blank" rel="noopener">territorial temperature and precipitation</a>).
+    Read the absolute values, and above all the counts of days over a threshold,
+    with that in mind; the change is the more robust picture. The year 2015 starts
+    without the three months of settling.
+  </div>
+  <div class="cr-title">Data sources and licences</div>
+  <div class="cr-item">
+    <div class="cr-name">Global climate model</div>
+    <div class="cr-prod">MPI-ESM1-2-HR, CMIP6 ScenarioMIP, member r1i1p1f1</div>
+    <div class="cr-text">
+      Schupfner, M., Wieners, K.-H., Wachsmann, F., Steger, C., Bittner, M., Jungclaus, J.,
+      Früh, B., Pankatz, K., Giorgetta, M., Reick, C., Legutke, S., Esch, M., Gayler, V.,
+      Haak, H., de Vrese, P., Raddatz, T., Mauritsen, T., et al. (2019). DKRZ MPI-ESM1.2-HR
+      model output prepared for CMIP6 ScenarioMIP. Earth System Grid Federation.
+      <a href="https://doi.org/10.22033/ESGF/CMIP6.2450" target="_blank" rel="noopener">https://doi.org/10.22033/ESGF/CMIP6.2450</a>.
+      Licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>;
+      <a href="https://pcmdi.llnl.gov/CMIP6/TermsOfUse" target="_blank" rel="noopener">CMIP6 terms of use</a>.
+      The data were downscaled with WRF and aggregated for this page; the providers
+      make no warranty and do not endorse this service.
+    </div>
+    <div class="cr-text cr-ack">
+      We acknowledge the World Climate Research Programme, which, through its Working
+      Group on Coupled Modelling, coordinated and promoted CMIP6. We thank the climate
+      modeling groups for producing and making available their model output, the Earth
+      System Grid Federation (ESGF) for archiving the data and providing access, and the
+      multiple funding agencies who support CMIP6 and ESGF.
+    </div>
+  </div>
+  <div class="cr-item">
+    <div class="cr-name">Regional model and processing</div>
+    <div class="cr-prod">WRF 4.7.1, 9 km, Faculty of Environmental Sciences, Czech University of Life Sciences Prague</div>
+    <div class="cr-text">Computed on MetaCentrum (e-INFRA CZ) within the project Chytrá krajina 2030+.
+      Colour scales follow the IPCC AR6 colour maps (<a href="https://github.com/IPCC-WG1/colormaps" target="_blank" rel="noopener">IPCC-WG1/colormaps</a>).</div>
+  </div>
+  <div class="cr-item">
+    <div class="cr-name">Base map</div>
+    <div class="cr-prod">World Light Gray Base</div>
+    <div class="cr-text">Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>. Sources: Esri, HERE, Garmin, &copy; OpenStreetMap contributors, and the GIS User Community.</div>
+  </div>
+  <div class="cr-logos">
+    <a class="brand-logo" href="https://www.fzp.czu.cz/en" target="_blank" rel="noopener" title="Faculty of Environmental Sciences, Czech University of Life Sciences Prague"><img src="../logo/CZU_logo_cerna.png" alt="Czech University of Life Sciences Prague"></a>
+    <a href="https://www.chytra-krajina.cz" target="_blank" rel="noopener" title="Chytrá krajina 2030+"><img class="kv-logo" src="../logo/logoKV.png" alt="Chytrá krajina 2030+"></a>
+  </div>
+</div>
+
+<!-- Chart of a region or a place over the century (js/sc-chart.js). -->
+<div id="ens" role="dialog" aria-label="Chart over the century">
+  <div class="ens-bar">
+    <div>
+      <div class="ens-title" id="ch-title">&nbsp;</div>
+      <div class="ens-sub" id="ch-sub">&nbsp;</div>
+    </div>
+    <button class="ens-close" onclick="closeChart()" title="Close (Esc)" aria-label="Close">&#x2715;</button>
+  </div>
+  <div id="ch-reg" class="seg reg" role="group" aria-label="Region">
+    <button class="lbtn" data-reg="cr">Czech Republic</button>
+    <button class="lbtn" data-reg="ohre">Ohře basin</button>
+    <button class="lbtn" data-reg="cell" title="Click the map to choose a place">Point</button>
+  </div>
+  <div class="ens-ctitle" id="ch-ctitle">&nbsp;</div>
+  <svg class="ens-svg sc" id="ch-svg" role="img" aria-label="Chart over the century"></svg>
+  <div class="ens-when" id="ch-when">&nbsp;</div>
+  <div id="ch-table"></div>
+  <div id="ch-foot">Thin lines: single years. Thick lines: 20-year mean (years Y&minus;9 to Y+10).
+    Hatched: the reference 2015–2034. Click the chart to move the map to that year.
+    A row of the table hides or shows its scenario.</div>
+</div>
+
+<!-- Bottom panel: year, playback, slider, legend, credit line. -->
+<div id="controls">
+  <div class="ctrl-row">
+    <div class="time-block">
+      <div class="time-big"><span id="t-display">—</span><span class="busy" id="busy" title="Loading"></span></div>
+      <div class="time-sub" id="t-sub">&nbsp;</div>
+    </div>
+    <button class="cbtn fold" id="compact-btn" onclick="toggleCompact()" aria-expanded="true" title="Hide controls, keep the year slider" aria-label="Hide controls, keep the year slider">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="btn-group">
+      <button class="cbtn" onclick="stepYear(-1)" title="Previous year (←)">&minus;1</button>
+      <button class="cbtn play" id="playbtn" onclick="togglePlay()" title="Play / pause (space)" aria-label="Play or pause">
+        <svg class="ic-play" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        <svg class="ic-pause" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="currentColor"/></svg>
+      </button>
+      <button class="cbtn" onclick="stepYear(1)" title="Next year (→)">+1</button>
+      <button class="cbtn tgl" id="btn-smooth" onclick="setSmooth(!S.smooth)" aria-pressed="false" title="Show the 20-year mean around the year instead of the single year"><span class="long">20-year mean</span><span class="short">20-yr mean</span></button>
+      <button class="cbtn tgl chart" id="btn-chart" onclick="toggleChart()" aria-pressed="false" title="Chart of the whole century for Czechia, the Ohře basin or a place">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 20h18M5 16l4-5 4 3 6-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Chart</span>
+      </button>
+    </div>
+  </div>
+  <div class="slider-wrap">
+    <div class="track" id="track">
+      <div class="trk-ref" id="trk-ref" title="Reference 2015–2034"></div>
+      <div class="trk-win" id="trk-win" title="Years of the 20-year mean"></div>
+      <div class="trk-now" id="trk-now" title="This year"></div>
+    </div>
+    <input type="range" id="slider" min="2015" max="2099" value="2026" step="1" aria-label="Year" oninput="onSlider(+this.value)"/>
+    <div class="ticks" id="ticks"></div>
+  </div>
+  <div class="panel-foot">
+    <div id="legend">
+      <div class="leg-title" id="leg-title">°C</div>
+      <div class="leg-main">
+        <div class="leg-bar" id="leg-bar"></div>
+        <div class="leg-labs" id="leg-labs"></div>
+      </div>
+    </div>
+    <div class="credit-line">
+      Data: MPI-ESM1-2-HR (CMIP6 ScenarioMIP, Schupfner et al. 2019, CC BY 4.0), downscaled with WRF at the
+      Czech University of Life Sciences Prague. Base map: Esri.
+      <button class="credit-link" onclick="toggleAbout()">Method, sources and licences</button>
+    </div>
+  </div>
+  <button class="credit-short" id="credit-short" onclick="toggleAbout()" title="About, data sources and licences">Data: CMIP6 MPI-ESM1-2-HR, CC BY 4.0 · Base map: Esri</button>
+</div>
+
+<div id="tip"></div>
+
+<script src="../js/colors.js?v=2"></script>
+<script src="../js/geo.js?v=1"></script>
+<script src="js/sc-calc.js?v=1"></script>
+<script src="js/sc-data.js?v=1"></script>
+<script src="js/sc-map.js?v=2"></script>
+<script src="js/sc-tip.js?v=2"></script>
+<script src="js/sc-chart.js?v=4"></script>
+<script src="js/sc-controls.js?v=1"></script>
+</body>
+</html>
